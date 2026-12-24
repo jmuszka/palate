@@ -3,6 +3,7 @@ import { useParams, useSearchParams } from "react-router-dom";
 import EtymologyTree, { type EtymologyData } from "../../components/EtymologyTree";
 import BackButton from "../../components/BackButton";
 import FamilySunburst from "../../components/FamilySunburst";
+import PronounceButton from "../../components/PronounceButton";
 import { useMapGeometry, useMapHighlight } from "../../components/Map";
 import useSWR from "swr";
 import { useSEO, siteUrl } from "../../lib/seo";
@@ -69,7 +70,15 @@ export default function WordPage() {
       <BackButton />
       <div className="flex items-baseline gap-3">
         <h1 className="text-zinc-900 text-2xl font-semibold">{word}</h1>
-        {etymology?.ipa && <span className="text-zinc-500 text-sm">{etymology.ipa}</span>}
+        {word && etymology?.ipa && (
+          <span className="flex items-baseline gap-1.5">
+            <span className="text-zinc-500 text-sm">{etymology.ipa}</span>
+            <PronounceButton
+              word={word}
+              lang={searchParams.get("lang") || etymology.graph?.head?.Props?.lang || "English"}
+            />
+          </span>
+        )}
       </div>
       {loading && <p className="text-zinc-500 text-sm">Loading…</p>}
       {error && !loading && (
