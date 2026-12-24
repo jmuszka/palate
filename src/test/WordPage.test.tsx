@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import WordPage from "../pages/WordPage/WordPage";
+import SpeechLanguagesProvider from "../components/SpeechLanguages";
 
 const { useSWRMock, navigateMock, mapGeometrySetterMock, toastMock, router } = vi.hoisted(() => ({
   useSWRMock: vi.fn(),
@@ -54,9 +55,11 @@ function mockSWR(etymology: unknown, history: unknown) {
 
 function renderPage() {
   return render(
-    <MemoryRouter>
-      <WordPage />
-    </MemoryRouter>,
+    <SpeechLanguagesProvider>
+      <MemoryRouter>
+        <WordPage />
+      </MemoryRouter>
+    </SpeechLanguagesProvider>,
   );
 }
 
@@ -99,11 +102,20 @@ function deferred<T>() {
   return { promise, resolve };
 }
 
-// Audio is cached per URL at module level, so each test gets its own server
-// origin to keep the cache from leaking between tests.
+function languagesResponse(languages: string[]) {
+  return { ok: true, status: 200, json: async () => ({ languages }) };
+}
+
+// Audio and the supported-languages list are cached per URL at module level,
+// so each test gets its own server origin to keep them from leaking between tests.
 let serverCounter = 0;
 let server = "";
-let fetchMock: ReturnType<typeof vi.fn>;
+// Requests for the supported-languages list go to languagesMock, everything
+// else (audio) to audioFetchMock.
+type FetchFn = (url: string, init?: RequestInit) => Promise<unknown>;
+let languagesMock: ReturnType<typeof vi.fn<FetchFn>>;
+let audioFetchMock: ReturnType<typeof vi.fn<FetchFn>>;
+let fetchMock: ReturnType<typeof vi.fn<FetchFn>>;
 
 async function flush() {
   await act(async () => {
@@ -123,7 +135,15 @@ describe("WordPage", () => {
     server = `https://api${++serverCounter}.example.test`;
     vi.stubEnv("VITE_SERVER_URL", server);
     vi.stubEnv("VITE_BEARER_TOKEN", "secret");
-    fetchMock = vi.fn(() => new Promise(() => {}));
+    languagesMock = vi.fn<FetchFn>(async () =>
+      languagesResponse(["English", "French", "Ancient Greek"]),
+    );
+    audioFetchMock = vi.fn<FetchFn>(() => new Promise(() => {}));
+    fetchMock = vi.fn<FetchFn>((url, init) =>
+      url === `${server}/api/v1/speech/languages`
+        ? languagesMock(url, init)
+        : audioFetchMock(url, init),
+    );
     vi.stubGlobal("fetch", fetchMock);
     vi.stubGlobal("AudioContext", FakeAudioContext);
   });
@@ -188,9 +208,9 @@ describe("WordPage", () => {
 
       renderPage();
 
-      expect(screen.getByRole("button", { name: "Pronounce test" })).toBeInTheDocument();
-      await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
-      const [url, init] = fetchMock.mock.calls[0];
+      expect(await screen.findByRole("button", { name: "Pronounce test" })).toBeInTheDocument();
+      await waitFor(() => expect(audioFetchMock).toHaveBeenCalledTimes(1));
+      const [url, init] = audioFetchMock.mock.calls[0];
       expect(url).toBe(audioUrl("English"));
       expect(new Headers(init?.headers).get("Authorization")).toBe("Bearer secret");
     });
@@ -206,19 +226,19 @@ describe("WordPage", () => {
       await flush();
 
       expect(screen.queryByRole("button", { name: /pronounce/i })).not.toBeInTheDocument();
-      expect(fetchMock).not.toHaveBeenCalled();
+      expect(audioFetchMock).not.toHaveBeenCalled();
     });
 
-    it("removes the button without a toast when the audio is unavailable", async () => {
+    it("removes the button without a toast when the audio fails to load", async () => {
       const consoleError = vi.spyOn(console, "error");
       const response = deferred<unknown>();
-      fetchMock.mockReturnValue(response.promise);
+      audioFetchMock.mockReturnValue(response.promise);
       mockSWR({ data: etymologyData, isLoading: false }, { data: undefined });
 
       renderPage();
-      expect(screen.getByRole("button", { name: "Pronounce test" })).toBeInTheDocument();
+      expect(await screen.findByRole("button", { name: "Pronounce test" })).toBeInTheDocument();
 
-      response.resolve({ ok: false, status: 404, json: async () => ({ error: "no voice" }) });
+      response.resolve({ ok: false, status: 503, json: async () => ({ error: "unavailable" }) });
       await waitFor(() =>
         expect(screen.queryByRole("button", { name: "Pronounce test" })).not.toBeInTheDocument(),
       );
@@ -228,11 +248,11 @@ describe("WordPage", () => {
 
     it("queues a click made before the audio has loaded and plays it once", async () => {
       const response = deferred<ReturnType<typeof wavResponse>>();
-      fetchMock.mockReturnValue(response.promise);
+      audioFetchMock.mockReturnValue(response.promise);
       mockSWR({ data: etymologyData, isLoading: false }, { data: undefined });
 
       renderPage();
-      const button = screen.getByRole("button", { name: "Pronounce test" });
+      const button = await screen.findByRole("button", { name: "Pronounce test" });
       fireEvent.click(button);
       fireEvent.click(button);
       fireEvent.click(button);
@@ -254,11 +274,11 @@ describe("WordPage", () => {
     });
 
     it("plays immediately when clicked after the audio has loaded", async () => {
-      fetchMock.mockResolvedValue(wavResponse());
+      audioFetchMock.mockResolvedValue(wavResponse());
       mockSWR({ data: etymologyData, isLoading: false }, { data: undefined });
 
       renderPage();
-      await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+      await waitFor(() => expect(audioFetchMock).toHaveBeenCalledTimes(1));
       await flush();
 
       const button = screen.getByRole("button", { name: "Pronounce test" });
@@ -271,11 +291,11 @@ describe("WordPage", () => {
     });
 
     it("restarts playback when clicked while audio is playing", async () => {
-      fetchMock.mockResolvedValue(wavResponse());
+      audioFetchMock.mockResolvedValue(wavResponse());
       mockSWR({ data: etymologyData, isLoading: false }, { data: undefined });
 
       renderPage();
-      await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+      await waitFor(() => expect(audioFetchMock).toHaveBeenCalledTimes(1));
       await flush();
 
       const button = screen.getByRole("button", { name: "Pronounce test" });
@@ -298,8 +318,8 @@ describe("WordPage", () => {
 
       renderPage();
 
-      await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
-      expect(fetchMock.mock.calls[0][0]).toBe(audioUrl("French"));
+      await waitFor(() => expect(audioFetchMock).toHaveBeenCalledTimes(1));
+      expect(audioFetchMock.mock.calls[0][0]).toBe(audioUrl("French"));
     });
 
     it("falls back to the head word's language", async () => {
@@ -314,8 +334,8 @@ describe("WordPage", () => {
 
       renderPage();
 
-      await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
-      expect(fetchMock.mock.calls[0][0]).toBe(audioUrl("Ancient%20Greek"));
+      await waitFor(() => expect(audioFetchMock).toHaveBeenCalledTimes(1));
+      expect(audioFetchMock.mock.calls[0][0]).toBe(audioUrl("Ancient%20Greek"));
     });
 
     it("falls back to English when there is no lang param or head language", async () => {
@@ -327,8 +347,55 @@ describe("WordPage", () => {
 
       renderPage();
 
-      await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
-      expect(fetchMock.mock.calls[0][0]).toBe(audioUrl("English"));
+      await waitFor(() => expect(audioFetchMock).toHaveBeenCalledTimes(1));
+      expect(audioFetchMock.mock.calls[0][0]).toBe(audioUrl("English"));
+    });
+
+    it("renders no button and fetches no audio when the language is unsupported", async () => {
+      languagesMock.mockResolvedValue(languagesResponse(["French"]));
+      mockSWR({ data: etymologyData, isLoading: false }, { data: undefined });
+
+      renderPage();
+      await waitFor(() => expect(languagesMock).toHaveBeenCalledTimes(1));
+      await flush();
+
+      expect(screen.getByText("/tɛst/")).toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: /pronounce/i })).not.toBeInTheDocument();
+      expect(audioFetchMock).not.toHaveBeenCalled();
+    });
+
+    it("waits for the languages list before showing the button or preloading", async () => {
+      const response = deferred<ReturnType<typeof languagesResponse>>();
+      languagesMock.mockReturnValue(response.promise);
+      mockSWR({ data: etymologyData, isLoading: false }, { data: undefined });
+
+      renderPage();
+      await flush();
+
+      expect(screen.getByText("/tɛst/")).toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: /pronounce/i })).not.toBeInTheDocument();
+      expect(audioFetchMock).not.toHaveBeenCalled();
+
+      response.resolve(languagesResponse(["English"]));
+
+      expect(await screen.findByRole("button", { name: "Pronounce test" })).toBeInTheDocument();
+      await waitFor(() => expect(audioFetchMock).toHaveBeenCalledTimes(1));
+      expect(audioFetchMock.mock.calls[0][0]).toBe(audioUrl("English"));
+    });
+
+    it("renders no button and no toast when the languages request fails", async () => {
+      const consoleError = vi.spyOn(console, "error");
+      languagesMock.mockResolvedValue({ ok: false, status: 500, json: async () => ({}) });
+      mockSWR({ data: etymologyData, isLoading: false }, { data: undefined });
+
+      renderPage();
+      await waitFor(() => expect(languagesMock).toHaveBeenCalledTimes(1));
+      await flush();
+
+      expect(screen.queryByRole("button", { name: /pronounce/i })).not.toBeInTheDocument();
+      expect(audioFetchMock).not.toHaveBeenCalled();
+      expect(toastMock).not.toHaveBeenCalled();
+      expect(consoleError).not.toHaveBeenCalled();
     });
   });
 });
