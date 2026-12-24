@@ -5,6 +5,7 @@ import { SWRConfig } from "swr";
 import "./index.css";
 import ErrorBoundary from "./components/ErrorBoundary.tsx";
 import ToastProvider from "./components/Toast.tsx";
+import SpeechLanguagesProvider from "./components/SpeechLanguages.tsx";
 import { fetcher, ApiError } from "./lib/fetcher.ts";
 import { toast } from "./lib/toast.ts";
 import AboutPage from "./pages/AboutPage/AboutPage.tsx";
@@ -30,28 +31,30 @@ createRoot(document.getElementById("root")!).render(
     <ErrorBoundary>
       <ToastProvider>
         <SWRConfig value={{ fetcher, errorRetryCount: 0, onError: handleError }}>
-          <BrowserRouter>
-            <Routes>
-              <Route
-                element={
-                  <Layout>
-                    <Outlet />
-                  </Layout>
-                }
-              >
-                <Route path="/" element={<App />} />
-                <Route path="/words/:word" element={<WordPage />} />
-                <Route path="/about" element={<AboutPage />} />
-                <Route path="/blog/articles" element={<BlogPage />} />
-                <Route path="/blog/articles/:slug" element={<BlogArticlePage />} />
-                <Route path="/games" element={<ComingSoon title="Games" path="/games" />} />
-                <Route path="/attributions" element={<Attributions />} />
-                <Route path="/feedback" element={<FeedbackPage />} />
-                <Route path="/changelog" element={<ChangelogPage />} />
-                <Route path="/glossary" element={<GlossaryPage />} />
-              </Route>
-            </Routes>
-          </BrowserRouter>
+          <SpeechLanguagesProvider>
+            <BrowserRouter>
+              <Routes>
+                <Route
+                  element={
+                    <Layout>
+                      <Outlet />
+                    </Layout>
+                  }
+                >
+                  <Route path="/" element={<App />} />
+                  <Route path="/words/:word" element={<WordPage />} />
+                  <Route path="/about" element={<AboutPage />} />
+                  <Route path="/blog/articles" element={<BlogPage />} />
+                  <Route path="/blog/articles/:slug" element={<BlogArticlePage />} />
+                  <Route path="/games" element={<ComingSoon title="Games" path="/games" />} />
+                  <Route path="/attributions" element={<Attributions />} />
+                  <Route path="/feedback" element={<FeedbackPage />} />
+                  <Route path="/changelog" element={<ChangelogPage />} />
+                  <Route path="/glossary" element={<GlossaryPage />} />
+                </Route>
+              </Routes>
+            </BrowserRouter>
+          </SpeechLanguagesProvider>
         </SWRConfig>
       </ToastProvider>
     </ErrorBoundary>
