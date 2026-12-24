@@ -53,7 +53,7 @@ export type EtymologyData = {
   graph: EtymologyGraph;
   familyTree: FamilyTreeNode;
   geojson: FeatureCollection;
-  ipa: string;
+  ipa?: string | null;
 };
 
 const elk = new ELK();

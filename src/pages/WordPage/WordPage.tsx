@@ -3,6 +3,8 @@ import { useParams, useSearchParams } from "react-router-dom";
 import EtymologyTree, { type EtymologyData } from "../../components/EtymologyTree";
 import BackButton from "../../components/BackButton";
 import FamilySunburst from "../../components/FamilySunburst";
+import PronounceButton from "../../components/PronounceButton";
+import { useSpeechLanguages } from "../../components/SpeechLanguages";
 import { useMapGeometry, useMapHighlight } from "../../components/Map";
 import useSWR from "swr";
 import { useSEO, siteUrl } from "../../lib/seo";
@@ -12,6 +14,7 @@ export default function WordPage() {
   const [searchParams] = useSearchParams();
   const setMapGeometry = useMapGeometry();
   const { highlight, setHighlight } = useMapHighlight();
+  const speechLanguages = useSpeechLanguages();
 
   useEffect(() => {
     setHighlight(null);
@@ -34,6 +37,9 @@ export default function WordPage() {
   );
 
   const history = historyData?.history ?? null;
+  const lang = searchParams.get("lang") || etymology?.graph?.head?.Props?.lang || "English";
+  // Only offer audio for languages the backend has a voice for, once that list has loaded.
+  const canPronounce = speechLanguages?.has(lang) ?? false;
 
   const description = history
     ? history.length > 155
@@ -69,7 +75,12 @@ export default function WordPage() {
       <BackButton />
       <div className="flex items-baseline gap-3">
         <h1 className="text-zinc-900 text-2xl font-semibold">{word}</h1>
-        {etymology?.ipa && <span className="text-zinc-500 text-sm">{etymology.ipa}</span>}
+        {word && etymology?.ipa && (
+          <span className="flex items-baseline gap-1.5">
+            <span className="text-zinc-500 text-sm">{etymology.ipa}</span>
+            {canPronounce && <PronounceButton word={word} lang={lang} />}
+          </span>
+        )}
       </div>
       {loading && <p className="text-zinc-500 text-sm">Loading…</p>}
       {error && !loading && (
